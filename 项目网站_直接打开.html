@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI 需求澄清与 PRD 生成助手</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+      body {
+        background:
+          radial-gradient(circle at 0% 0%, rgba(20, 184, 166, 0.14), transparent 28rem),
+          radial-gradient(circle at 88% 0%, rgba(99, 102, 241, 0.12), transparent 24rem),
+          #f7f8fb;
+      }
+    </style>
+  </head>
+  <body class="min-h-screen text-slate-950">
+    <div id="root"></div>
+
+    <script type="text/babel">
+      const { useEffect, useMemo, useState } = React;
+      const DRAFT_KEY = 'ai-prd-demo-direct-draft';
+      const HISTORY_KEY = 'ai-prd-demo-direct-history';
+
+      const emptyForm = { idea: '', users: '', scenario: '', problem: '', competitors: '' };
+      const steps = ['首页', '输入', '澄清', '方案'];
+
+      function readJson(key, fallback) {
+        try {
+          return JSON.parse(localStorage.getItem(key)) || fallback;
+        } catch {
+          return fallback;
+        }
+      }
+
+      function clean(text, fallback = '待补充') {
+        return String(text || '').trim() || fallback;
+      }
+
+      function splitItems(text) {
+        return String(text || '')
+          .split(/[，,。；;\n]/)
+          .map((item) => item.trim())
+          .filter(Boolean);
+      }
+
+      function makeQuestions(form) {
+        return [
+          ['targetUser', '目标用户是谁？请描述核心角色、使用频率和决策人。'],
+          ['pain', '用户当前痛点是什么？现在通常用什么方式解决？'],
+          ['metric', '这个功能的核心成功指标是什么？'],
+          ['pages', '需要哪些关键页面？'],
+          ['data', '是否涉及权限、数据存储或第三方接口？'],
+          ['mvp', '最小可行版本需要包含哪些功能？哪些可以后置？'],
+          ['workflow', `用户在「${clean(form.scenario, '这个场景')}」里完成任务的关键路径是什么？`],
+          ['risk', '有哪些潜在风险或边界情况？'],
+        ].map(([id, text]) => ({ id, text }));
+      }
+
+      function buildResult(form, questions, answers, count) {
+        const modules = [
+          '需求信息采集表单',
+          'AI 澄清问题生成',
+          '澄清回答编辑区',
+          '结构化 PRD 生成',
+          '结果复制与重新生成',
+          '本地历史记录',
+          ...splitItems(answers.pages).slice(0, 2).map((item) => `${item}模块`),
+          ...splitItems(answers.mvp).slice(0, 2),
+        ].filter((item, index, arr) => arr.indexOf(item) === index);
+        const missing = questions.filter((q) => !clean(answers[q.id], '')).map((q) => q.text.replace(/[？?].*$/, ''));
+        const user = clean(answers.targetUser || form.users);
+        const pain = clean(answers.pain || form.problem);
+        const focus = [
+          '先锁定 MVP 边界，再补齐数据、权限和协作链路。',
+          '先完成从想法到可评审文档的闭环，再扩展导出和多人协作。',
+          '先让用户快速拿到结构化草稿，再通过模板沉淀提升输出稳定性。',
+        ][count % 3];
+
+        return {
+          id: String(Date.now()),
+          title: clean(form.idea, '未命名需求').slice(0, 32),
+          createdAt: new Date().toLocaleString('zh-CN', { hour12: false }),
+          summary: [
+            `围绕「${clean(form.idea)}」，为 ${user} 提供从模糊想法到结构化产品方案的辅助流程。`,
+            `系统通过 AI 式追问补齐用户、痛点、成功指标、关键页面、MVP 范围和风险边界。`,
+            form.competitors ? `已有方案或竞品参考：${form.competitors}。` : '当前暂无明确竞品信息，后续可补充同类产品差异分析。',
+            focus,
+          ],
+          users: [user, `主要使用场景：${clean(form.scenario)}`, '协作对象包括产品经理、设计师、研发负责人和业务方。'],
+          pain: [pain, '需求边界和验收口径容易缺失，导致评审和研发估时反复返工。'],
+          modules,
+          flow: ['进入首页确认定位', '填写基础需求信息', '回答 AI 澄清问题', '生成结构化 PRD 草稿', '复制结果或保存历史记录'],
+          pages: splitItems(answers.pages).length ? splitItems(answers.pages) : ['首页', '需求输入页', 'AI 澄清页', '结果页', '历史记录区'],
+          prd: [
+            `项目名称：${clean(form.idea)}。`,
+            `需求背景：${pain}。`,
+            `目标用户：${user}。`,
+            `核心范围：${modules.slice(0, 6).join('、')}。`,
+            `成功指标：${clean(answers.metric, 'PRD 初稿生成耗时、需求评审返工次数、研发理解一致性')}。`,
+            missing.length ? `待补充信息：${missing.join('、')}。` : '当前澄清信息较完整，可进入方案评审。',
+          ],
+          acceptance: [
+            '必填信息为空时给出明确提示。',
+            '完成需求输入后生成 5-8 个澄清问题。',
+            '生成方案后完整展示 PRD 相关模块。',
+            '复制结果时输出 Markdown 内容。',
+            '保存历史后刷新页面仍可恢复方案。',
+          ],
+          risks: ['规则模拟无法替代真实大模型理解。', '输入过短会导致输出偏通用。', '正式产品需要账号、权限和云端存储。'],
+          next: ['接入真实大模型 API。', '生成流程图和页面原型。', '导出 Markdown / PDF PRD。', '增加多人协作、评论和版本对比。'],
+        };
+      }
+
+      function markdown(result) {
+        const sec = (title, list) => `## ${title}\n${list.map((item) => `- ${item}`).join('\n')}`;
+        return [
+          '# AI 需求澄清与 PRD 生成方案',
+          sec('需求摘要', result.summary),
+          sec('目标用户', result.users),
+          sec('核心痛点', result.pain),
+          sec('功能模块列表', result.modules),
+          sec('用户操作流程', result.flow),
+          sec('页面结构建议', result.pages),
+          sec('PRD 草稿', result.prd),
+          sec('验收标准', result.acceptance),
+          sec('风险点', result.risks),
+          sec('后续优化建议', result.next),
+        ].join('\n\n');
+      }
+
+      function Button({ children, variant = 'primary', ...props }) {
+        const style = variant === 'primary'
+          ? 'bg-slate-950 text-white hover:bg-slate-800'
+          : variant === 'teal'
+            ? 'bg-teal-50 text-teal-800 hover:bg-teal-100'
+            : 'border border-slate-200 bg-white text-slate-800 hover:bg-slate-50';
+        return <button className={`min-h-11 rounded-xl px-4 py-2 text-sm font-semibold transition disabled:opacity-50 ${style}`} {...props}>{children}</button>;
+      }
+
+      function Section({ title, children }) {
+        return <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h3 className="mb-3 font-bold text-slate-950">{title}</h3>{children}</section>;
+      }
+
+      function List({ items, ordered = false }) {
+        const Tag = ordered ? 'ol' : 'ul';
+        return <Tag className={`${ordered ? 'list-decimal pl-5' : ''} space-y-2 text-sm leading-6 text-slate-600`}>{items.map((item, i) => <li className={ordered ? '' : 'flex gap-2'} key={i}>{!ordered && <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-teal-500" />}<span>{item}</span></li>)}</Tag>;
+      }
+
+      function App() {
+        const saved = useMemo(() => readJson(DRAFT_KEY, null), []);
+        const [step, setStep] = useState(saved?.step ?? 0);
+        const [form, setForm] = useState(saved?.form ?? emptyForm);
+        const [questions, setQuestions] = useState(saved?.questions ?? []);
+        const [answers, setAnswers] = useState(saved?.answers ?? {});
+        const [result, setResult] = useState(saved?.result ?? null);
+        const [history, setHistory] = useState(() => readJson(HISTORY_KEY, []));
+        const [message, setMessage] = useState('');
+        const [loading, setLoading] = useState(false);
+        const [count, setCount] = useState(saved?.count ?? 0);
+
+        useEffect(() => localStorage.setItem(DRAFT_KEY, JSON.stringify({ step, form, questions, answers, result, count })), [step, form, questions, answers, result, count]);
+        useEffect(() => localStorage.setItem(HISTORY_KEY, JSON.stringify(history)), [history]);
+
+        function startClarify() {
+          const missing = [
+            ['idea', '产品想法'],
+            ['users', '目标用户'],
+            ['scenario', '使用场景'],
+            ['problem', '希望解决的问题'],
+          ].filter(([key]) => !form[key].trim()).map(([, label]) => label);
+          if (missing.length) return setMessage(`请先填写：${missing.join('、')}。`);
+          setMessage('');
+          setLoading(true);
+          setTimeout(() => {
+            setQuestions(makeQuestions(form));
+            setStep(2);
+            setLoading(false);
+          }, 350);
+        }
+
+        function generate(regen = false) {
+          const nextCount = regen ? count + 1 : count;
+          setLoading(true);
+          setTimeout(() => {
+            setCount(nextCount);
+            setResult(buildResult(form, questions, answers, nextCount));
+            setStep(3);
+            setLoading(false);
+          }, 500);
+        }
+
+        async function copyResult() {
+          if (!result) return;
+          await navigator.clipboard.writeText(markdown(result));
+          setMessage('复制成功');
+          setTimeout(() => setMessage(''), 1600);
+        }
+
+        function saveHistory() {
+          if (!result) return;
+          const record = { ...result, form, answers, questions, count };
+          setHistory((list) => [record, ...list.filter((item) => item.id !== record.id)].slice(0, 6));
+          setMessage('已保存到本地历史记录');
+          setTimeout(() => setMessage(''), 1600);
+        }
+
+        function restore(item) {
+          setForm(item.form);
+          setAnswers(item.answers);
+          setQuestions(item.questions);
+          setResult(item);
+          setStep(3);
+        }
+
+        return (
+          <main className="min-h-screen px-4 py-6 sm:px-6 lg:px-8">
+            <div className="mx-auto max-w-6xl">
+              <header className="mb-6 flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-bold text-slate-950">AI PRD Assistant</p>
+                  <p className="text-xs text-slate-500">需求澄清到方案草稿</p>
+                </div>
+                <span className="hidden rounded-full border border-slate-200 bg-white px-3 py-2 text-xs text-slate-500 sm:inline">可直接打开 · 本地保存</span>
+              </header>
+
+              <div className="mx-auto mb-6 flex max-w-3xl gap-2 rounded-2xl border border-slate-200 bg-white/85 p-2 shadow-sm">
+                {steps.map((label, i) => <div key={label} className={`flex-1 rounded-xl px-3 py-2 text-center text-sm font-semibold ${step === i ? 'bg-slate-950 text-white' : step > i ? 'bg-teal-50 text-teal-800' : 'text-slate-500'}`}>{label}</div>)}
+              </div>
+
+              {message && <div className="mb-4 rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-800">{message}</div>}
+
+              {step === 0 && (
+                <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl shadow-slate-200/50">
+                  <div className="grid lg:grid-cols-[1.05fr_0.95fr]">
+                    <div className="p-7 sm:p-10">
+                      <span className="rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-sm font-semibold text-teal-800">AI Native 产品设计 Demo</span>
+                      <h1 className="mt-5 text-3xl font-bold leading-tight sm:text-5xl">AI 需求澄清与 PRD 生成助手</h1>
+                      <p className="mt-5 text-lg text-slate-600">把模糊想法转化为结构化产品方案</p>
+                      <div className="mt-7 grid gap-3 sm:grid-cols-2">
+                        {['产品需求澄清', '研发提效', 'PRD 草稿生成', '方案验证'].map((item) => <div key={item} className="rounded-2xl border border-slate-200 bg-slate-50 p-4 font-semibold">{item}</div>)}
+                      </div>
+                      <div className="mt-6 grid gap-3 md:grid-cols-3">
+                        {['减少沟通成本', '提升需求表达质量', '帮助研发理解需求'].map((item) => <div key={item} className="rounded-2xl bg-teal-50 px-4 py-3 text-sm font-semibold text-teal-800">{item}</div>)}
+                      </div>
+                      <div className="mt-8"><Button onClick={() => setStep(1)}>开始生成 PRD</Button></div>
+                    </div>
+                    <div className="bg-slate-950 p-7 text-white">
+                      {['输入想法', 'AI 追问', '生成 PRD'].map((title, i) => <div key={title} className="mb-4 rounded-2xl border border-white/10 bg-white/[0.06] p-5"><p className="text-sm text-teal-200">0{i + 1}</p><p className="mt-2 text-lg font-bold">{title}</p></div>)}
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {step === 1 && (
+                <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xl shadow-slate-200/50">
+                  <h2 className="text-2xl font-bold">需求输入</h2>
+                  <div className="mt-5 grid gap-5">
+                    {[
+                      ['idea', '产品想法', '例如：做一个帮助 PM 把模糊想法转成 PRD 的 AI 工具'],
+                      ['users', '目标用户', '例如：产品经理、设计师、研发负责人'],
+                      ['scenario', '使用场景', '例如：需求评审前快速生成初稿'],
+                      ['problem', '希望解决的问题', '例如：想法太散，评审材料不完整，研发很难估时'],
+                      ['competitors', '当前已有方案或竞品', '例如：Notion AI、飞书文档模板、团队内部 PRD 模板'],
+                    ].map(([key, label, placeholder]) => (
+                      <label key={key} className="block">
+                        <span className="mb-2 block text-sm font-bold text-slate-800">{label}</span>
+                        <textarea rows={key === 'competitors' ? 3 : 4} value={form[key]} onChange={(e) => setForm((v) => ({ ...v, [key]: e.target.value }))} placeholder={placeholder} className="w-full resize-none rounded-2xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-slate-950 focus:ring-4 focus:ring-slate-200" />
+                      </label>
+                    ))}
+                    <div className="flex justify-end"><Button onClick={startClarify} disabled={loading}>{loading ? '澄清中...' : '开始 AI 澄清'}</Button></div>
+                  </div>
+                </section>
+              )}
+
+              {step === 2 && (
+                <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xl shadow-slate-200/50">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div><h2 className="text-2xl font-bold">AI 澄清</h2><p className="mt-2 text-sm text-slate-500">请回答关键追问，空着也可以继续生成。</p></div>
+                    <Button variant="secondary" onClick={() => setStep(1)}>返回修改</Button>
+                  </div>
+                  <div className="mt-5 grid gap-4 md:grid-cols-2">
+                    {questions.map((q, i) => <label key={q.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><span className="text-sm font-bold">{i + 1}. {q.text}</span><textarea rows="4" value={answers[q.id] || ''} onChange={(e) => setAnswers((v) => ({ ...v, [q.id]: e.target.value }))} className="mt-3 w-full resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-950 focus:ring-4 focus:ring-slate-200" /></label>)}
+                  </div>
+                  <div className="mt-6 flex justify-end gap-3"><Button variant="secondary" onClick={() => setStep(1)}>上一步</Button><Button onClick={() => generate(false)} disabled={loading}>{loading ? '生成中...' : '生成方案'}</Button></div>
+                </section>
+              )}
+
+              {step === 3 && result && (
+                <section>
+                  <div className="mb-5 rounded-3xl bg-slate-950 p-6 text-white">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div><h2 className="text-2xl font-bold">PRD 方案草稿</h2><p className="mt-2 text-sm text-slate-300">可复制、重新生成或保存到本地历史记录。</p></div>
+                      <div className="flex flex-wrap gap-3"><Button variant="secondary" onClick={copyResult}>复制结果</Button><Button variant="teal" onClick={() => generate(true)}>重新生成</Button><Button variant="secondary" onClick={() => setStep(2)}>返回修改</Button></div>
+                    </div>
+                  </div>
+                  <div className="grid gap-5 xl:grid-cols-[1fr_320px]">
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      <Section title="需求摘要"><List items={result.summary} /></Section>
+                      <Section title="目标用户"><List items={result.users} /></Section>
+                      <Section title="核心痛点"><List items={result.pain} /></Section>
+                      <Section title="功能模块列表"><List items={result.modules} /></Section>
+                      <Section title="用户操作流程"><List items={result.flow} ordered /></Section>
+                      <Section title="页面结构建议"><List items={result.pages} /></Section>
+                      <Section title="PRD 草稿"><List items={result.prd} /></Section>
+                      <Section title="验收标准"><List items={result.acceptance} /></Section>
+                      <Section title="风险点"><List items={result.risks} /></Section>
+                      <Section title="后续优化建议"><List items={result.next} /></Section>
+                    </div>
+                    <aside className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+                      <div className="flex items-center justify-between gap-3"><h3 className="font-bold">本地历史记录</h3><Button variant="teal" onClick={saveHistory}>保存</Button></div>
+                      {!history.length ? <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-5 text-center text-sm text-slate-500">暂无历史方案</div> : <div className="mt-4 space-y-3">{history.map((item) => <button key={item.id} onClick={() => restore(item)} className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left text-sm hover:bg-white"><b>{item.title}</b><p className="mt-1 text-xs text-slate-500">{item.createdAt}</p></button>)}</div>}
+                    </aside>
+                  </div>
+                </section>
+              )}
+            </div>
+          </main>
+        );
+      }
+
+      ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+  </body>
+</html>
